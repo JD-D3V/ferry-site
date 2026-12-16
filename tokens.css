@@ -1,0 +1,70 @@
+:root {
+  color-scheme: dark light;
+  --bg: #050a14;
+  --bg-raised: #0b1424;
+  --bg-glass: rgba(9, 17, 31, 0.72);
+  --line: rgba(179, 206, 240, 0.14);
+  --line-strong: rgba(179, 206, 240, 0.3);
+  --ink: #edf3fc;
+  --ink-soft: #a3b3cb;
+  --ink-faint: #7e8fa9;
+  --accent: #22c7ad;
+  --accent-strong: #5fe0c9;
+  --glint: #8fb8ee;
+  --accent-ink: #03211c;
+  --accent-glow: rgba(34, 199, 173, 0.35);
+  --code-bg: #07101e;
+  --code-ink: #d7e4f5;
+  --code-prompt: #5fe0c9;
+  --code-dim: #7e8fa9;
+  --code-key: #8fb8ee;
+  --code-string: #f2c879;
+  --particle-sail: #22c7ad;
+  --particle-hull: #e3ecf8;
+  --particle-wake: #8fb8ee;
+  --particle-sea: #6f94c4;
+  --particle-sea-alpha: 0.42;
+  --scrim: linear-gradient(180deg, rgba(5, 10, 20, 0) 0%, rgba(5, 10, 20, 0.85) 100%);
+  --art-ink: #edf3fc;
+  --art-soft: #c3d1e4;
+  --art-accent: #5fe0c9;
+  --art-panel: #07101e;
+  --art-raised: #0f1c31;
+  --art-line: rgba(179, 206, 240, 0.16);
+  --art-text: #d7e4f5;
+  --art-dim: #8a9ab3;
+  --shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.6);
+  --art-fade: linear-gradient(90deg, #050a14 0%, rgba(5, 10, 20, 0.88) 34%, rgba(5, 10, 20, 0.1) 70%, rgba(5, 10, 20, 0.35) 100%);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f8fc;
+    --bg-raised: #ffffff;
+    --bg-glass: rgba(255, 255, 255, 0.74);
+    --line: rgba(14, 30, 55, 0.1);
+    --line-strong: rgba(14, 30, 55, 0.22);
+    --ink: #0e1e37;
+    --ink-soft: #44546c;
+    --ink-faint: #5d6c83;
+    --accent: #077d6e;
+    --accent-strong: #056558;
+    --glint: #2f64ad;
+    --accent-ink: #ffffff;
+    --accent-glow: rgba(9, 159, 140, 0.25);
+    --code-bg: #0b1424;
+    --code-ink: #d7e4f5;
+    --code-prompt: #5fe0c9;
+    --code-dim: #8a9ab3;
+    --code-key: #8fb8ee;
+    --code-string: #f2c879;
+    --particle-sail: #099f8c;
+    --particle-hull: #0e1e37;
+    --particle-wake: #6f9bd6;
+    --particle-sea: #5b7fb0;
+    --particle-sea-alpha: 0.38;
+    --scrim: linear-gradient(180deg, rgba(246, 248, 252, 0) 0%, rgba(246, 248, 252, 0.9) 100%);
+    --shadow: 0 30px 70px -34px rgba(14, 30, 55, 0.35);
+    --art-fade: linear-gradient(90deg, #050a14 0%, rgba(5, 10, 20, 0.88) 34%, rgba(5, 10, 20, 0.1) 70%, rgba(5, 10, 20, 0.35) 100%);
+  }
+}

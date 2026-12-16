@@ -1,0 +1,185 @@
+# Ferry
+
+> Ferry runs Docker containers on Windows in a light Docker Engine inside WSL 2, next to Docker Desktop and without touching it. Drive it with `docker` against the `ferry` context, with the `ferry` command (add `--json` for one line of JSON and exit codes you can act on), or with the MCP tools that `ferry mcp` serves.
+
+This guide is for AI coding agents. `ferry agent-guide` prints it, and `ferry agent-guide --json` answers with it as `{"version":1,"kind":"agent-guide","data":{"format":"markdown","text":"..."}}`. README.md has everything else.
+
+## Docker
+
+`docker` works as usual, with Compose and Buildx. Send it to the engine with the `ferry` context, for one command or as the default:
+
+```powershell
+docker --context ferry ps
+docker context use ferry
+```
+
+`ferry start` makes the context. Tools that take `DOCKER_HOST` use the `docker_host` that `ferry status --json` prints: `npipe:////./pipe/ferry-docker`. `ferry every-tool on` makes Docker's standard pipe answer too, so tools that ignore contexts reach the engine. It changes what every Docker tool on the PC uses, so ask the person first.
+
+## Learn the tool
+
+`ferry help --json` prints one line that describes the whole tool: `commands` (each with `path`, `summary`, `details`, `usage`, `arguments`, `flags`, and whether it speaks `json`, is `interactive` or serves a `protocol`), `global_flags`, `exit_codes` and `error_codes`. Read it before guessing a flag. `ferry <command> --help` says the same for a person.
+
+## The JSON contract
+
+Add `--json` to any command. Standard output then holds only the answer, one line of JSON. Progress and messages for people go to standard error, with or without `--json`.
+
+- Data: `{"version":1,"kind":"<command>","data":{...}}`. `kind` is the command path without the program name, such as `status` or `ports share`. `data` is always an object.
+- Error: `{"version":1,"kind":"error","error":{"code":"...","message":"...","next_step":"...","retry":false}}`. `next_step` says what to do, often as a command to run. It may be empty.
+- Names are snake_case, times are RFC 3339 in UTC, sizes are whole numbers of bytes, and an empty list is `[]`, never `null`. New fields may appear. Existing ones keep their names.
+- A streaming command prints one line per update with the same `kind`. `ferry top --json` prints one every 2 seconds until stopped. `ferry top --once --json` prints one.
+
+The exit code says which `code` it was:
+
+| Exit | `code` | Means |
+|---|---|---|
+| 0 | `ok` | It worked. |
+| 1 | `failed` | It did not work. The message says why. |
+| 2 | `usage` | The command line was wrong: an unknown command or flag, the wrong number of arguments, or a question that needs `--yes`. |
+| 3 | `not_found` | What the command names does not exist. |
+| 4 | `engine_not_running` | The engine is not set up, stopped or asleep, and this command needs it running. |
+| 5 | `needs_owner` | The next step needs the person at this PC, such as approving a Windows prompt or installing the helper. |
+| 6 | `try_again` | Something was busy or slow. The same command may work when run again. |
+
+`retry` is true when the same command, unchanged, may work if you run it again (always for `try_again`). When it is false, running it again gives the same answer: do what `next_step` says first.
+
+Some commands print data and still fail. `doctor` that finds a problem, `scan --fail-on` that finds a problem that bad, `migrate` that could not copy everything, `volume backup` that could not save every volume and `open` when File Explorer does not start print their data envelope and end with 1, with no error envelope. Read `kind` to tell data from an error, and the exit code to tell whether it worked.
+
+Questions never wait. `uninstall`, `disk restore`, `machine remove`, `networks prune` and `kubernetes reset` ask before they delete. With `--json`, or when standard input is not a terminal, they end with `usage` and say to add `--yes`, which goes ahead without asking. Add `--yes` only when the person asked for that deletion.
+
+Three commands have no JSON answer and end with `usage` when given `--json`: `shell` and `debug` open a terminal, and `mcp` speaks MCP on standard input and output.
+
+### Examples
+
+`ferry status --json`, ending with 0:
+
+```json
+{"version":1,"kind":"status","data":{"state":"running","running_since":"2026-12-08T10:20:36.3454191Z","failure":"","log_file":"C:\\Users\\you\\.ferry\\logs\\service.log","docker_version":"29.10.1","docker_api_version":"1.57","containers_running":0,"containers":1,"images":2,"docker_context":"ferry","docker_host":"npipe:////./pipe/ferry-docker","sleep_after_minutes":5,"kept_awake_by":[]}}
+```
+
+`ferry https --json` with one Compose project running, ending with 0:
+
+```json
+{"version":1,"kind":"https","data":{"trouble":"","addresses":[{"address":"https://web.shop.localhost","container":"shop-web-1","port":80}],"listed_at":"https://ferry.localhost","trusted":true}}
+```
+
+`ferry builds show nosuchbuild --json`, ending with 3:
+
+```json
+{"version":1,"kind":"error","error":{"code":"not_found","message":"that build is no longer in the history. See what is there with: ferry builds","next_step":"See what is there with: ferry builds","retry":false}}
+```
+
+## The commands an agent needs most
+
+- `ferry status`: whether the engine is `absent`, `stopped`, `starting`, `running`, `asleep` or `stopping`, its Docker version, how many containers run, when it sleeps and what keeps it awake. It never wakes the engine.
+- `ferry start`: starts the engine, and sets it up the first time, which downloads it and takes a few minutes. It wakes a sleeping engine. `--asleep` gets it ready without starting it, and `ferry start --offline-dir <dir>` starts from a verified offline bundle with no network access.
+- `ferry doctor`: checks that everything is set up. Each check is `ok`, `note` or `problem`, and it ends with 1 when one is a problem.
+- `ferry ports`: the published ports, the port ranges Windows keeps for itself (a container published on one runs but `localhost` never reaches it), and what to do about them.
+- `ferry https`: the HTTPS address of every running container, with its container and port.
+- `ferry helper status`: reports whether the helper service is installed, running and accepts this CLI (`sha256` or `authenticode` publisher match). `ferry helper dns` reports active `.localhost` DNS resolution mode (`nrpt` or `hosts`).
+- `ferry scan <image>`: checks an image for vulnerabilities, exposed secrets and misconfigurations, worst first, with the version that fixes each. `--fail-on high` ends with 1 when one that bad is found. `ferry scan --sbom cyclonedx --output <file> <image>` (or `spdx`) exports a CycloneDX or SPDX SBOM, and `ferry scan --verify --key <pub.pem> <image>` verifies its Cosign signature. The first check downloads Trivy and a list of about 2 GB into the engine.
+- `ferry policy`: shows the active enterprise policy from `admin-policy.json` and Windows Registry, including container isolation, `dns_mode`, `require_signed_images` and telemetry endpoints (`ferry policy show` is equivalent).
+- `ferry offline export <dir>`: downloads and pins engine artifacts into an air-gapped bundle (`--arch`, `--include-k3s`, `--include-trivy`, `--include-emulators`). `ferry offline verify <dir>` checks the bundle manifest and SHA-256 checksums.
+- `ferry update verify --manifest <release.json> --sig <release.json.sig> --file <archive>`: verifies a signed release manifest (Ed25519 and ML-DSA-65) and artifact checksum.
+- `ferry license status`: shows the offline enterprise license status (`ferry license activate <file>` installs a dual-signed license without contacting any server).
+- `ferry kubernetes status`: shows the one-node k3s cluster state and forwarded localhost ports. `ferry kubernetes versions` lists selectable k3s catalog versions (`ferry kubernetes on --version 1.37.3`), `ferry kubernetes pause` stops k3s so the engine can sleep while keeping deployments, and `ferry kubernetes reset --yes` wipes only cluster state while preserving Docker containers, images and volumes.
+- `ferry model status`: shows the local OpenAI-compatible GPU LLM runner (`http://127.0.0.1:12434/v1`) without waking the engine (`ferry model pull <model>`, `ferry model run <model>`, `ferry model ls`, `ferry model stop`, `ferry model rm <model>`).
+- `ferry up`: applies a repository's `ferry.toml` (synced folders, shared ports, Compose, Kubernetes, model and sandbox) after SHA-256 trust verification (`ferry up --dry-run`, `ferry up trust`, `ferry up untrust`).
+- `ferry builds`: the builds the engine ran, with their steps and how long they took. `ferry builds show <id>` says where one failed, and `ferry builds logs <id>` prints what it wrote.
+- `ferry logs`: prints logs of every running container merged by time (`--project`, `--since`, `--tail`, `--follow`, `--json`, or name containers). Never wakes a sleeping engine.
+- `ferry networks list`: lists Docker networks without waking the engine (`ferry networks inspect <network>`, `ferry networks create <name>`, `ferry networks rm <network>`, `ferry networks prune --yes`; alias `net`).
+- `ferry top --once`: processor, memory, network and disk use of each running container.
+- `ferry machine list`: the Linux machines and sandboxes, with what each sandbox may reach.
+- `ferry machine ssh-config`: writes `<home>/ssh_config` and updates the marked `Include` block in `~/.ssh/config` for non-sandbox Linux machines.
+- `ferry machine create <name> --sandbox --allow-folder C:\code\shop --allow-host github.com --cpus 2 --memory 4G --pids 256`: a sandbox for an agent's commands. It has no sudo, no Windows drives and no Windows programs, and reaches only the hosts and folders it is given. `--allow-read` gives a folder it may only read, `--cpus`, `--memory` and `--pids` cap resources, and `--runtime wsl2` (default) or `--runtime hcs` chooses WSL 2 or a Hyper-V HCS microVM. The first one downloads its Linux image.
+- `ferry machine allow <name> registry.npmjs.org`: lets a sandbox reach more hosts, or more folders with `--folder` and `--read`.
+- `ferry shell <name> -- npm test`: runs one command in a machine. It has no JSON answer.
+- `ferry debug <container> --tools all`: opens a debug shell with busybox and diagnostic helpers (`all`, `net`, `proc`, `fs` or `none`). It has no JSON answer.
+- `ferry mcp`: serves the MCP tools below.
+- `ferry agent-guide`: prints this guide.
+- `ferry help --json`: describes every command.
+
+## The MCP server
+
+`ferry mcp` speaks the Model Context Protocol on standard input and output. The agent starts it, so nothing listens on the network. Add it to Claude Code once, with the full path of `ferry.exe`:
+
+```powershell
+claude mcp add --transport stdio --scope user ferry -- C:\ferry\ferry.exe mcp
+```
+
+README.md, "Use it from an AI agent", has the setup for Codex, Cursor and Gemini CLI. `compose_up` and `sandbox_exec` can take minutes, so give the client a long tool timeout.
+
+Reading tools never wake the engine and never keep it awake. While it is asleep or stopped they say so. Changing tools wake it. A failed call starts with its code, and carries the same `code`, `message`, `next_step` and `retry` as `--json` errors. Every answer is JSON with a short summary first.
+
+### Reading tools
+
+- `engine_status`: the engine's state, Docker version, containers and what keeps it awake.
+- `list_containers`: containers with image, state, Compose project and service, ports and addresses. `all` adds stopped ones, `project` keeps to one project.
+- `inspect_container`: one container's command, folder, environment, labels, mounts, networks, restart policy and exit code.
+- `container_logs`: the newest lines a container logged (`tail`, 200 by default, at most 5000), cut to the last 256 KB.
+- `project_logs`: the newest lines across every running container in a Compose project merged chronologically (`tail`, optional `since`), cut to the last 256 KB.
+- `container_stats`: samples a container's CPU, memory, network and disk usage.
+- `list_addresses`: every `https://<name>.localhost` name and `127.77.x.x` address, with its container and port.
+- `list_images`: local Docker images with tags, byte sizes and in-use state.
+- `list_volumes`: Docker volumes with byte sizes and the containers mounting each.
+- `list_networks`: Docker networks with their attached containers.
+- `list_synced_folders`: Windows folders kept in step inside the engine with their sync status.
+- `builds_list`: BuildKit build records with status, step counts and cache hits.
+- `builds_show`: details of one BuildKit build including platforms, materials and failure output.
+- `builds_logs`: log output of one BuildKit build, cut to the last 256 KB.
+- `kube_status`: one-node Kubernetes cluster state, API server address and kubeconfig path.
+- `kube_pods`: Kubernetes pods (filterable by `namespace`) with status, ready counts and containers.
+- `kube_services`: Kubernetes services (filterable by `namespace`) with ClusterIP, ports and `.localhost` address.
+- `check_port`: whether a TCP port is free on this PC, and if not who holds it: a container and its project, a range Windows keeps, or another program.
+- `list_sandboxes`: the sandboxes, the folders they share, the hosts they may reach and whether they run.
+
+### Changing tools
+
+- `start_container`: starts a stopped container.
+- `stop_container`: stops a running container and keeps its files.
+- `restart_container`: stops a container and starts it again.
+- `container_exec`: runs one command in a running container as an argv list with no shell, optional `env`, `user` and `timeout_seconds`.
+- `scan_image`: scans a local image with Trivy for vulnerabilities, secrets and misconfigurations.
+- `compose_up`: runs a Compose project in the background from the full Windows path of its folder (`file` picks another Compose file in it), and answers with each container and its addresses.
+- `sandbox_create`: makes a sandbox that shares only the given `folder` and reaches only `allowed_hosts`.
+- `sandbox_exec`: runs one command in a sandbox as an argv list such as `["npm", "test"]` with no shell in between, with optional `workdir`, `env`, `stdin` and `timeout_seconds` (120 by default, at most 1800).
+- `sandbox_allow`: adds allowed domain names or Windows folders (`folders`, `read_only_folders`) to an existing sandbox.
+- `sandbox_snapshot`: saves a snapshot of a sandbox's Linux disk with an optional `label`.
+- `sandbox_restore`: restores a sandbox's Linux disk to a saved `snapshot`.
+- `sandbox_clone`: clones an existing sandbox's Linux disk and limits to a new `name`.
+- `sandbox_read_file`: reads up to 1 MB from an absolute Linux `path` inside a sandbox.
+- `sandbox_write_file`: writes up to 1 MB of UTF-8 `content` to an absolute Linux `path` inside a sandbox.
+
+### Removing tools
+
+- `compose_down`: stops and removes a Compose project's containers and networks. Its volumes are kept.
+- `sandbox_remove`: removes a sandbox and its Linux disk. The shared Windows folder is not touched.
+
+`ferry mcp --no-remove` serves the reading and changing tools only, and `ferry mcp --read-only` serves the reading tools only. Ask for one of them when the person wants less. `ferry mcp --demo` serves every tool with made-up data, for trying a client out.
+
+## Container addresses
+
+Every running container that listens on a port gets addresses on this PC, with no port published:
+
+- `https://<container>.localhost`, such as `https://shop-web-1.localhost`.
+- `https://<service>.<project>.localhost` for a Compose service, such as `https://web.shop.localhost`.
+- Its own `127.77.x.x` address, where every port it listens on answers, such as a database on port 5432. `list_addresses` and `list_containers` give it as `loopback_address`.
+
+Use these instead of publishing a host port with `-p`: they need no free port on this PC, two projects never clash, and they work on a VPN. The HTTPS address picks the port the container listens on, preferring the usual web ports. The label `ferry.port=3000` chooses it, and `ferry.domains=shop.localhost` adds names. `https://ferry.localhost` lists every address.
+
+Browsers find `.localhost` names by themselves. Other programs find them by name once the person installs the helper (`ferry helper install`, one administrator approval). Until then, use the `127.77.x.x` address. Browsers stop warning about the certificate once the person runs `ferry https trust`, which Windows asks them to confirm.
+
+Ports 80 and 443 on `localhost` belong to Ferry. A container that publishes them still answers at `http://localhost` and `https://localhost`.
+
+## Engine sleep
+
+The engine sleeps to save memory after `sleep_after_minutes` (in `ferry status --json`, where 0 means it never sleeps) with no container running and no `docker` command. `ferry status` then says `asleep`, and `kept_awake_by` says what keeps a running engine awake.
+
+Any `docker` command wakes it, and so do `ferry start` and the changing MCP tools. Waking takes a few seconds. `ferry status` and the reading MCP tools leave it asleep.
+
+`engine_not_running` (exit 4) means the command needs a running engine and it is not set up, stopped or asleep. Read `next_step`. When the state is `asleep`, run the `docker` command you meant to run, or `ferry start`. When it is `stopped` or `absent`, run `ferry start`.
+
+## On a person's PC
+
+- Never run `ferry uninstall --yes`, `ferry disk restore --yes`, `ferry machine remove <name> --yes` or `ferry kubernetes reset --yes` unless the person asked for exactly that. They delete containers, images, volumes, cluster state or a machine's files.
+- Never run `wsl --shutdown`, change `.wslconfig`, or start, stop or change Docker Desktop. They stop or change every WSL environment on the PC, not only Ferry.
+- `needs_owner` (exit 5) means a person has to act, such as approving a Windows prompt. Tell them the `next_step`, and do not try to get around it.
